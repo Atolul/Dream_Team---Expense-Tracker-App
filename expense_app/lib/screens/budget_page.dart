@@ -1,6 +1,6 @@
 
 import 'package:flutter/material.dart';
-import '../services/budget_service.dart';
+import '../Services/budget_service.dart';
 
 class BudgetPage extends StatefulWidget {
   const BudgetPage({super.key});
