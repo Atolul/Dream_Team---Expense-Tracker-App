@@ -17,18 +17,7 @@ class HomePage extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Center(
-              child: Text(
-                'Welcome to your Expense Tracker!',
-                style: TextStyle(
-                  fontSize: 20,
-                  color: Color(0xFF142D4E),
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 30),
-
+            
             StreamBuilder<BudgetSummary?>(
   stream: budgetService.watchLatestBudgetSummary(),
   builder: (context, snapshot) {
