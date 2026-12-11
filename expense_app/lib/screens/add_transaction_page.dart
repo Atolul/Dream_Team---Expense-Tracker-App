@@ -2,7 +2,6 @@ import 'package:expense_app/Services/transaction_service.dart';
 import 'package:flutter/material.dart';
 
 import 'account_data.dart';
-import '../Services/transaction_service.dart';
 
 void main() => runApp(MaterialApp(home: AddTransactionPage()));
 
@@ -144,9 +143,7 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
 //NAME              
               TextField(
                 controller: titleController,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
+                keyboardType: TextInputType.text,
                 decoration: InputDecoration(
                   hintText: 'Name',
                   filled: true,
@@ -326,9 +323,7 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
               //NAME              
               TextField(
                 controller: titleController,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
+                keyboardType: TextInputType.text,
                 decoration: InputDecoration(
                   hintText: 'Name',
                   filled: true,

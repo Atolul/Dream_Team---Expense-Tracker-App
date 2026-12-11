@@ -62,7 +62,7 @@ class MainNavigation extends StatelessWidget {
           ],
         ),
          bottomNavigationBar: Container(
-          margin: const EdgeInsets.all(15),
+          margin: const EdgeInsets.fromLTRB(15, 15, 15, 50),
           decoration: BoxDecoration(
             border: Border.all(color: const Color.fromARGB(255, 105, 106, 150), width: 2),
             color: const Color.fromARGB(255, 250, 250, 250),
@@ -70,7 +70,7 @@ class MainNavigation extends StatelessWidget {
             
           ),
            child: const TabBar(
-              labelStyle: const TextStyle(
+              labelStyle: TextStyle(
                 fontSize: 10,
                 fontWeight: FontWeight.bold,
               ),
@@ -88,12 +88,12 @@ class MainNavigation extends StatelessWidget {
                   text: 'Transactions',
                 ),
                 Tab(
-                  icon: Icon(Icons.receipt_long),
+                  icon: Icon(Icons.attach_money_outlined),
                   text: 'Savings',
                 ),
                 Tab(
-                  icon: Icon(Icons.receipt_long),
-                  text: 'Account',
+                  icon: Icon(Icons.add_card_outlined),
+                  text: 'Accounts',
                 ),
               ],
             ),
