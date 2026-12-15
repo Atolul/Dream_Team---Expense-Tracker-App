@@ -84,4 +84,19 @@ class TransactionService {
     // Delete the transaction from Firestore
     await transaction.delete();
   }
+
+  // ADD income and SUB expense transaction to account
+  double calculateNewBalance(
+    double currentBalance,
+    double amount,
+    String type,
+  ) {
+    if (type == "Income") {
+      return currentBalance + amount;
+    } else if (type == "Expense") {
+      return currentBalance - amount;
+    }
+    return currentBalance;
+  }
+
 }
