@@ -1,4 +1,5 @@
 
+import 'package:expense_app/screens/report_page.dart';
 import 'package:flutter/material.dart';
 
 import 'auth_service.dart';
@@ -13,7 +14,7 @@ class MainNavigation extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 4,
+      length: 5,
       child: Scaffold(
         backgroundColor: Colors.white,
 
@@ -57,7 +58,8 @@ class MainNavigation extends StatelessWidget {
             HomePage(),
             TransactionsPage(),
             SavingsPage(),
-            AccountPage()
+            AccountPage(),
+            ReportPage()
 
           ],
         ),
@@ -94,6 +96,10 @@ class MainNavigation extends StatelessWidget {
                 Tab(
                   icon: Icon(Icons.add_card_outlined),
                   text: 'Accounts',
+                ),
+                Tab(
+                  icon: Icon(Icons.list_alt_outlined),
+                  text: 'Report',
                 ),
               ],
             ),
