@@ -49,7 +49,7 @@ class AccountCard extends StatelessWidget{
             overflow: TextOverflow.ellipsis,
             ),
             Text(
-              type == "Credit" ? "Credi Limit: \$${creditLimit!.toStringAsFixed(2)}"
+              type == "Credit" ? "Credi Limit: \$${(creditLimit?? 0.0)!.toStringAsFixed(2)}"
               : type, overflow: TextOverflow.ellipsis,
             )
           ],

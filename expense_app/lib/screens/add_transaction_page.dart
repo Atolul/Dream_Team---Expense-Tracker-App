@@ -1,71 +1,278 @@
 import 'package:expense_app/Services/transaction_service.dart';
 import 'package:flutter/material.dart';
-
-import 'account_data.dart';
-
-void main() => runApp(MaterialApp(home: AddTransactionPage()));
+import '../Services/account_service.dart';
 
 class AddTransactionPage extends StatefulWidget {
-  const new({super.key});
+  const AddTransactionPage({super.key});
 
   @override
   State<AddTransactionPage> createState() => _AddTransactionPageState();
 }
 
 class _AddTransactionPageState extends State<AddTransactionPage> {
+  final AccountService accountService = AccountService();
   String _transactionType = "Expense";
   DateTime? selectedDate;
-  String? selectedAccountName;
+  String? selectedAccountId;
   String? selectedCategory;
+  String? selectedToAccountId;
 
   final titleController = TextEditingController();
   final amountController = TextEditingController();
   final notesController = TextEditingController();
   final withdrawController = TextEditingController();
   final noteController = TextEditingController();
+  final transferAmountController = TextEditingController();
 
   @override
   void dispose() {
     titleController.dispose();
     amountController.dispose();
     notesController.dispose();
+    withdrawController.dispose();
+    noteController.dispose();
+    transferAmountController.dispose();
     super.dispose();
   }
 
   // Save Function, connect form to Firestore
   Future<void> saveTransaction() async {
-    if (titleController.text.trim().isEmpty ||
-        amountController.text.trim().isEmpty ||
-        selectedAccountName == null ||
-        selectedCategory == null ||
-        selectedDate == null) {
+    // Validation
+
+    if (_transactionType == "Transfer") {
+      if (selectedAccountId == null ||
+          selectedToAccountId == null ||
+          transferAmountController.text.trim().isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Please fill in all required fields.")),
+        );
+        return;
+      }
+
+      if (selectedAccountId == selectedToAccountId) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text("Please select two different accounts."),
+          ),
+        );
+        return;
+      }
+    } else {
+      if (titleController.text.trim().isEmpty ||
+          amountController.text.trim().isEmpty ||
+          selectedAccountId == null ||
+          selectedCategory == null ||
+          selectedDate == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Please fill in all required fields.")),
+        );
+        return;
+      }
+    }
+
+    // Get amount
+    final amount = double.tryParse(
+      _transactionType == "Transfer"
+          ? transferAmountController.text.trim()
+          : amountController.text.trim(),
+    );
+
+    if (amount == null || !amount.isFinite || amount <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Please fill in all required fields.")),
+        const SnackBar(content: Text("Please enter a valid amount.")),
       );
       return;
     }
 
-    final amount = double.tryParse(amountController.text.trim());
-    if (amount == null || amount <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Please enter a valid amount")),
-      );
-      return;
-    }
+    // Transaction title
+    String transactionTitle = titleController.text.trim();
 
     try {
-      await TransactionService().addTransaction(
-        title: titleController.text.trim(),
-        amount: amount,
-        categoryId: selectedCategory!,
-        type: _transactionType,
-        date: selectedDate!,
-      );
+      // EXPENSE
+
+      if (_transactionType == "Expense") {
+        final account = await accountService.getAccountById(selectedAccountId!);
+
+        final currentBalance = (account['balance'] as num?)?.toDouble() ?? 0.0;
+
+        final accountType = account['type'];
+
+        final creditLimit = (account['creditLimit'] as num?)?.toDouble() ?? 0.0;
+
+        double newBalance;
+        double newCreditLimit = creditLimit;
+
+        if (accountType == "Credit") {
+          // Check available credit
+          if (amount > creditLimit) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text("Insufficient credit limit.")),
+            );
+            return;
+          }
+
+          // Credit spending increases debt
+          newBalance = currentBalance + amount;
+          newCreditLimit = creditLimit - amount;
+        } else {
+          // Check Cash/Bank balance
+          if (amount > currentBalance) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text("Insufficient balance.")),
+            );
+            return;
+          }
+
+          // Cash/Bank spending decreases balance
+          newBalance = currentBalance - amount;
+        }
+
+        // Update account ONCE
+        await accountService.updateAccount(selectedAccountId!, {
+          'balance': newBalance,
+          if (accountType == "Credit") 'creditLimit': newCreditLimit,
+        });
+
+        // Save Expense
+        await TransactionService().addTransaction(
+          title: transactionTitle,
+          amount: amount,
+          categoryId: selectedCategory!,
+          type: "Expense",
+          date: selectedDate!,
+        );
+      }
+      // TRANSFER
+      else if (_transactionType == "Transfer") {
+        // Get source and destination accounts
+        final fromAccount = await accountService.getAccountById(
+          selectedAccountId!,
+        );
+
+        final toAccount = await accountService.getAccountById(
+          selectedToAccountId!,
+        );
+
+        final fromType = fromAccount['type'];
+        final toType = toAccount['type'];
+
+        final fromBalance = (fromAccount['balance'] as num?)?.toDouble() ?? 0.0;
+
+        final toBalance = (toAccount['balance'] as num?)?.toDouble() ?? 0.0;
+
+        final toCreditLimit =
+            (toAccount['creditLimit'] as num?)?.toDouble() ?? 0.0;
+
+        // Prevent Credit as source
+        if (fromType == "Credit") {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                "You cannot transfer money out of a Credit account.",
+              ),
+            ),
+          );
+          return;
+        }
+
+        // Check source balance
+        if (amount > fromBalance) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text("Insufficient balance.")),
+          );
+          return;
+        }
+
+        // Automatically create transfer title
+        transactionTitle = "${fromAccount['name']} ➡️ ${toAccount['name']}";
+
+        // DESTINATION: CREDIT
+        if (toType == "Credit") {
+          // Prevent paying more than the debt
+          if (amount > toBalance) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  "Transfer amount cannot exceed the Credit balance owed.",
+                ),
+              ),
+            );
+            return;
+          }
+
+          // Subtract from Cash/Bank
+          await accountService.updateAccount(selectedAccountId!, {
+            'balance': fromBalance - amount,
+          });
+
+          // Pay Credit:
+          // Debt decreases
+          // Available credit increases
+          await accountService.updateAccount(selectedToAccountId!, {
+            'balance': toBalance - amount,
+            'creditLimit': toCreditLimit + amount,
+          });
+        }
+        // DESTINATION: CASH / BANK
+        else {
+          // Subtract from source
+          await accountService.updateAccount(selectedAccountId!, {
+            'balance': fromBalance - amount,
+          });
+
+          // Add to destination
+          await accountService.updateAccount(selectedToAccountId!, {
+            'balance': toBalance + amount,
+          });
+        }
+
+        // Save Transfer transaction
+        await TransactionService().addTransaction(
+          title: transactionTitle,
+          amount: amount,
+          categoryId: "Transfer",
+          type: "Transfer",
+          date: selectedDate ?? DateTime.now(),
+        );
+      }
+      // INCOME
+      else if (_transactionType == "Income") {
+        final account = await accountService.getAccountById(selectedAccountId!);
+
+        final currentBalance = (account['balance'] as num?)?.toDouble() ?? 0.0;
+
+        // Income should go into Cash/Bank
+        if (account['type'] == "Credit") {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text("Please select a Cash or Bank account for Income."),
+            ),
+          );
+          return;
+        }
+
+        // Add income
+        await accountService.updateAccount(selectedAccountId!, {
+          'balance': currentBalance + amount,
+        });
+
+        // Save Income transaction
+        await TransactionService().addTransaction(
+          title: transactionTitle,
+          amount: amount,
+          categoryId: selectedCategory!,
+          type: "Income",
+          date: selectedDate!,
+        );
+      }
+
+      // SUCCESS
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text("Transaction added successfully!")),
       );
+
       Navigator.pop(context);
     } catch (e) {
       if (!mounted) return;
@@ -74,6 +281,7 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
           .showSnackBar(SnackBar(content: Text("Error: $e")));
     }
   }
+
 
   // DATE PICKER
   Future<void> pickDate() async {
@@ -106,18 +314,17 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-
-
-// DEFAULT TYPE: EXPENSE
+            // DEFAULT TYPE: EXPENSE
             DropdownMenu(
               initialSelection: "Expense",
               width: MediaQuery.of(context).size.width - 50,
               inputDecorationTheme: InputDecorationTheme(
                 filled: true,
-                  fillColor: const Color(0xFFD9D9D9),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                     borderSide: BorderSide.none,)
+                fillColor: const Color(0xFFD9D9D9),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: BorderSide.none,
+                ),
               ),
               onSelected: (type) {
                 if (type != null) {
@@ -139,8 +346,7 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
 // EXPENSE TYPE - FORMAT ---------------------------------------------------------------
             // ...[] means if the type is Expense, add the below widgets to the Column
             if (_transactionType == "Expense") ...[
-
-//NAME              
+              //NAME
               TextField(
                 controller: titleController,
                 keyboardType: TextInputType.text,
@@ -156,7 +362,7 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
               ),
               SizedBox(height: 20),
 
-//AMOUNT
+              //AMOUNT
               TextField(
                 controller: amountController,
                 keyboardType: const TextInputType.numberWithOptions(
@@ -174,11 +380,59 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
               ),
               SizedBox(height: 20),
 
-//ACCOUNT
-               DropdownMenu<String>(
-                hintText: "Choose an account",
-                leadingIcon: const Icon(Icons.add_card_rounded),
-                
+              StreamBuilder(
+                stream: accountService.watchAccounts(),
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState == ConnectionState.waiting) {
+                    return const CircularProgressIndicator();
+                  }
+
+                  if (snapshot.hasError) {
+                    return Text("Error: ${snapshot.error}");
+                  }
+
+                  final accounts = snapshot.data?.docs ?? [];
+
+                  return DropdownMenu<String>(
+                    key: ValueKey(accounts.map((doc) => doc.id).join()),
+                    initialSelection: selectedAccountId,
+                    hintText: "Select an Account",
+                    width: MediaQuery.of(context).size.width - 60,
+                    leadingIcon: const Icon(Icons.add_card_rounded),
+                    inputDecorationTheme: InputDecorationTheme(
+                      filled: true,
+                      fillColor: const Color(0xFFD9D9D9),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+
+                    onSelected: (value) {
+                      setState(() {
+                        selectedAccountId = value;
+                      });
+                    },
+                    dropdownMenuEntries: accounts.map((doc) {
+                      final account = doc.data();
+                      final balance =
+                          (account['balance'] as num?)?.toDouble() ?? 0.0;
+                      return DropdownMenuEntry<String>(
+                        value: doc.id,
+                        label:
+                            "${account['name']} (\$${balance.toStringAsFixed(2)})",
+                      );
+                    }).toList(),
+                  );
+                },
+              ),
+
+              SizedBox(height: 20),
+
+              //CATEGORY
+              DropdownMenu(
+                hintText: "Choose a Category",
+                leadingIcon: Icon(Icons.category),
                 inputDecorationTheme: InputDecorationTheme(
                   filled: true,
                   fillColor: const Color(0xFFD9D9D9),
@@ -188,38 +442,6 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
                   ),
                 ),
 
-                width: MediaQuery.of(context).size.width - 50,
-                menuHeight: 250,
-
-                onSelected: (value) {
-                  setState(() {
-                    selectedAccountName = value;
-                  });
-                },
-                dropdownMenuEntries: AccountData.accounts.map((account){
-                  return DropdownMenuEntry<String>(
-                    value: account['name'].toString(),
-                    label: 
-                      "${account['name']} (\$${account['balance'].toStringAsFixed(2)})",
-                  );
-                }).toList(),
-                ),
-
-              SizedBox(height: 20),
-
-//CATEGORY  
-              DropdownMenu(
-                hintText: "Choose a Category",
-                leadingIcon: Icon(Icons.category),
-                inputDecorationTheme: InputDecorationTheme(
-                  filled: true,
-                  fillColor: const Color(0xFFD9D9D9),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                     borderSide: BorderSide.none,),
-                ),
-                
-                
                 width: MediaQuery.of(context).size.width - 50,
                 menuHeight: 250,
                 onSelected: (value) {
@@ -250,24 +472,7 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
               ),
               SizedBox(height: 20),
 
-// WITHDRAW
-              TextField(
-                controller: withdrawController,
-                decoration: InputDecoration(
-                  filled: true,
-                  fillColor: const Color(0xFFD9D9D9),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                     borderSide: BorderSide.none,
-                  ),
-                  prefixIcon: Icon(Icons.add_card_rounded),
-                  hint: const Text("Withdraw From Savings"),
-                ),
-                
-              ),
-              SizedBox(height: 20),
-
-// DATE
+              // DATE
               TextField(
                 readOnly: true,
                 onTap: pickDate,
@@ -276,7 +481,7 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
                   fillColor: const Color(0xFFD9D9D9),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
-                     borderSide: BorderSide.none,
+                    borderSide: BorderSide.none,
                   ),
                   prefixIcon: Icon(Icons.date_range),
                   hintText: selectedDate == null
@@ -285,7 +490,7 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
                 ),
               ),
               SizedBox(height: 20),
-// NOTES
+              // NOTES
               TextField(
                 controller: noteController,
                 decoration: InputDecoration(
@@ -294,7 +499,7 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
                   fillColor: const Color(0xFFD9D9D9),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
-                     borderSide: BorderSide.none,
+                    borderSide: BorderSide.none,
                   ),
                   prefixIcon: Icon(Icons.notes),
                 ),
@@ -304,10 +509,10 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
               SizedBox(
                 height: 50,
                 child: ElevatedButton(
-                   style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFFA5DCD9),
-                  foregroundColor: Colors.black,
-                  padding: const EdgeInsets.symmetric(vertical: 15),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFA5DCD9),
+                    foregroundColor: Colors.black,
+                    padding: const EdgeInsets.symmetric(vertical: 15),
                   ),
                   onPressed: saveTransaction,
 
@@ -319,8 +524,7 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
             ]
 // INCOME TYPE - FORMAT ---------------------------------------------------------------
             else if (_transactionType == "Income") ...[
-              
-              //NAME              
+              //NAME
               TextField(
                 controller: titleController,
                 keyboardType: TextInputType.text,
@@ -336,7 +540,7 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
               ),
               SizedBox(height: 20),
 
-//AMOUNT
+              //AMOUNT
               TextField(
                 controller: amountController,
                 keyboardType: const TextInputType.numberWithOptions(
@@ -354,40 +558,59 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
               ),
               SizedBox(height: 20),
 
-//ACCOUNT
-               DropdownMenu<String>(
-                hintText: "Choose an account",
-                leadingIcon: const Icon(Icons.add_card_rounded),
-                
-                inputDecorationTheme: InputDecorationTheme(
-                  filled: true,
-                  fillColor: const Color(0xFFD9D9D9),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: BorderSide.none,
-                  ),
-                ),
+              //ACCOUNT
+              StreamBuilder(
+                stream: accountService.watchAccounts(),
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState == ConnectionState.waiting) {
+                    return const CircularProgressIndicator();
+                  }
 
-                width: MediaQuery.of(context).size.width - 50,
-                menuHeight: 250,
+                  if (snapshot.hasError) {
+                    return Text("Error: ${snapshot.error}");
+                  }
 
-                onSelected: (value) {
-                  setState(() {
-                    selectedAccountName = value;
-                  });
-                },
-                dropdownMenuEntries: AccountData.accounts.map((account){
-                  return DropdownMenuEntry<String>(
-                    value: account['name'].toString(),
-                    label: 
-                      "${account['name']} (\$${account['balance'].toStringAsFixed(2)})",
+                  final accounts = (snapshot.data?.docs ?? []).where((doc) {
+                    final account = doc.data();
+                    return account['type'] != 'Credit';
+                  }).toList();
+
+                  return DropdownMenu<String>(
+                    hintText: "Select an Account",
+                    key: ValueKey(accounts.map((doc) => doc.id).join()),
+                    initialSelection: selectedAccountId,
+                    width: MediaQuery.of(context).size.width - 60,
+                    leadingIcon: const Icon(Icons.add_card_rounded),
+                    inputDecorationTheme: InputDecorationTheme(
+                      filled: true,
+                      fillColor: const Color(0xFFD9D9D9),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+
+                    onSelected: (value) {
+                      setState(() {
+                        selectedAccountId = value;
+                      });
+                    },
+                    dropdownMenuEntries: accounts.map((doc) {
+                      final account = doc.data();
+                      final balance = (account['balance'] as num).toDouble();
+                      return DropdownMenuEntry<String>(
+                        value: doc.id,
+                        label:
+                            "${account['name']} (\$${balance.toStringAsFixed(2)})",
+                      );
+                    }).toList(),
                   );
-                }).toList(),
-                ),
+                },
+              ),
 
               SizedBox(height: 20),
 
-// CATEGORY              
+              // CATEGORY
               DropdownMenu(
                 hintText: "Choose a Category",
                 leadingIcon: Icon(Icons.category),
@@ -396,7 +619,8 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
                   fillColor: const Color(0xFFD9D9D9),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
-                     borderSide: BorderSide.none,),
+                    borderSide: BorderSide.none,
+                  ),
                 ),
                 width: MediaQuery.of(context).size.width - 50,
                 menuHeight: 250,
@@ -415,8 +639,8 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
               ),
               SizedBox(height: 20),
 
-// DATE
-               TextField(
+              // DATE
+              TextField(
                 readOnly: true,
                 onTap: pickDate,
                 decoration: InputDecoration(
@@ -424,7 +648,7 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
                   fillColor: const Color(0xFFD9D9D9),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
-                     borderSide: BorderSide.none,
+                    borderSide: BorderSide.none,
                   ),
                   prefixIcon: Icon(Icons.date_range),
                   hintText: selectedDate == null
@@ -434,7 +658,7 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
               ),
               SizedBox(height: 20),
 
-//NOTES
+              //NOTES
               TextField(
                 controller: noteController,
                 decoration: InputDecoration(
@@ -443,21 +667,21 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
                   fillColor: const Color(0xFFD9D9D9),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
-                     borderSide: BorderSide.none,
+                    borderSide: BorderSide.none,
                   ),
                   prefixIcon: Icon(Icons.notes),
                 ),
               ),
               SizedBox(height: 20),
 
-// BUTTON
-               SizedBox(
+              // BUTTON
+              SizedBox(
                 height: 50,
                 child: ElevatedButton(
-                   style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFFA5DCD9),
-                  foregroundColor: Colors.black,
-                  padding: const EdgeInsets.symmetric(vertical: 15),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFA5DCD9),
+                    foregroundColor: Colors.black,
+                    padding: const EdgeInsets.symmetric(vertical: 15),
                   ),
                   onPressed: saveTransaction,
 
@@ -467,81 +691,134 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
 
               SizedBox(height: 200),
             ]
- // TRANSFER TYPE - FORMAT ---------------------------------------------------------------
+// TRANSFER TYPE - FORMAT ---------------------------------------------------------------
             else ...[
-// FROM              
+              TextField(
+                controller: transferAmountController,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: InputDecoration(
+                  hintText: 'Enter Transfer Amount',
+                  filled: true,
+                  fillColor: const Color(0xFFD9D9D9),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide.none,
+                  ),
+                  prefixIcon: Icon(Icons.attach_money),
+                ),
+              ),
+
+              SizedBox(height: 20),
+
+              // FROM
               Text("From", style: TextStyle(fontSize: 16)),
               //ACCOUNT
-              DropdownMenu<String>(
-                hintText: "Choose an account",
-                leadingIcon: const Icon(Icons.add_card_rounded),
-                
-                inputDecorationTheme: InputDecorationTheme(
-                  filled: true,
-                  fillColor: const Color(0xFFD9D9D9),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: BorderSide.none,
-                  ),
-                ),
+              StreamBuilder(
+                stream: accountService.watchAccounts(),
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState == ConnectionState.waiting) {
+                    return const CircularProgressIndicator();
+                  }
 
-                width: MediaQuery.of(context).size.width - 50,
-                menuHeight: 250,
+                  if (snapshot.hasError) {
+                    return Text("Error: ${snapshot.error}");
+                  }
 
-                onSelected: (value) {
-                  setState(() {
-                    selectedAccountName = value;
-                  });
-                },
-                dropdownMenuEntries: AccountData.accounts.map((account){
-                  return DropdownMenuEntry<String>(
-                    value: account['name'].toString(),
-                    label: 
-                      "${account['name']} (\$${account['balance'].toStringAsFixed(2)})",
+                  final accounts = (snapshot.data?.docs ?? []).where((doc) {
+                    final account = doc.data();
+                    return account['type'] != 'Credit';
+                  }).toList();
+
+                  return DropdownMenu<String>(
+                    hintText: "Select an Account",
+                    key: ValueKey(accounts.map((doc) => doc.id).join()),
+                    initialSelection: selectedAccountId,
+                    width: MediaQuery.of(context).size.width - 60,
+                    leadingIcon: const Icon(Icons.add_card_rounded),
+                    inputDecorationTheme: InputDecorationTheme(
+                      filled: true,
+                      fillColor: const Color(0xFFD9D9D9),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+
+                    onSelected: (value) {
+                      setState(() {
+                        selectedAccountId = value;
+                      });
+                    },
+                    dropdownMenuEntries: accounts.map((doc) {
+                      final account = doc.data();
+                      final balance = (account['balance'] as num).toDouble();
+                      return DropdownMenuEntry<String>(
+                        value: doc.id,
+                        label:
+                            "${account['name']} (\$${balance.toStringAsFixed(2)})",
+                      );
+                    }).toList(),
                   );
-                }).toList(),
-                ),
+                },
+              ),
 
               SizedBox(height: 20),
-//ARROW
+              //ARROW
               Icon(Icons.arrow_downward, size: 30),
 
-// TO
+              // TO
               Text("To", style: TextStyle(fontSize: 16)),
-             DropdownMenu<String>(
-                hintText: "Choose an account",
-                leadingIcon: const Icon(Icons.add_card_rounded),
-                
-                inputDecorationTheme: InputDecorationTheme(
-                  filled: true,
-                  fillColor: const Color(0xFFD9D9D9),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: BorderSide.none,
-                  ),
-                ),
+              StreamBuilder(
+                stream: accountService.watchAccounts(),
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState == ConnectionState.waiting) {
+                    return const CircularProgressIndicator();
+                  }
 
-                width: MediaQuery.of(context).size.width - 50,
-                menuHeight: 250,
+                  if (snapshot.hasError) {
+                    return Text("Error: ${snapshot.error}");
+                  }
 
-                onSelected: (value) {
-                  setState(() {
-                    selectedAccountName = value;
-                  });
-                },
-                dropdownMenuEntries: AccountData.accounts.map((account){
-                  return DropdownMenuEntry<String>(
-                    value: account['name'].toString(),
-                    label: 
-                      "${account['name']} (\$${account['balance'].toStringAsFixed(2)})",
+                  final accounts = (snapshot.data?.docs ?? []).toList();
+
+                  return DropdownMenu<String>(
+                    hintText: "Select an Account",
+                    key: ValueKey(accounts.map((doc) => doc.id).join()),
+                    initialSelection: selectedToAccountId,
+                    width: MediaQuery.of(context).size.width - 60,
+                    leadingIcon: const Icon(Icons.add_card_rounded),
+                    inputDecorationTheme: InputDecorationTheme(
+                      filled: true,
+                      fillColor: const Color(0xFFD9D9D9),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+
+                    onSelected: (value) {
+                      setState(() {
+                        selectedToAccountId = value;
+                      });
+                    },
+                    dropdownMenuEntries: accounts.map((doc) {
+                      final account = doc.data();
+                      final balance = (account['balance'] as num).toDouble();
+                      return DropdownMenuEntry<String>(
+                        value: doc.id,
+                        label:
+                            "${account['name']} (\$${balance.toStringAsFixed(2)})",
+                      );
+                    }).toList(),
                   );
-                }).toList(),
-                ),
+                },
+              ),
 
               SizedBox(height: 20),
-          
 
-//NOTES
+              //NOTES
               TextField(
                 controller: noteController,
                 decoration: InputDecoration(
@@ -550,31 +827,31 @@ class _AddTransactionPageState extends State<AddTransactionPage> {
                   fillColor: const Color(0xFFD9D9D9),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
-                     borderSide: BorderSide.none,
+                    borderSide: BorderSide.none,
                   ),
                   prefixIcon: Icon(Icons.notes),
                 ),
               ),
               SizedBox(height: 20),
 
-// BUTTON
-               SizedBox(
+              // BUTTON
+              SizedBox(
                 height: 50,
                 child: ElevatedButton(
-                   style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFFA5DCD9),
-                  foregroundColor: Colors.black,
-                  padding: const EdgeInsets.symmetric(vertical: 15),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFA5DCD9),
+                    foregroundColor: Colors.black,
+                    padding: const EdgeInsets.symmetric(vertical: 15),
                   ),
                   onPressed: saveTransaction,
 
-                  child: Text("Add Transaction"),
+                  child: Text("Transfer Money"),
                 ),
               ),
 
               SizedBox(height: 200),
-            ]
-            // ----------------------------------------------------------------------------
+            ],
+// ----------------------------------------------------------------------------
           ],
         ),
       ),

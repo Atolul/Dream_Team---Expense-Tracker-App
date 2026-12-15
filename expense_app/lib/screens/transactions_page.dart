@@ -95,9 +95,11 @@ class _TransactionsPageState extends State<TransactionsPage> {
             // Search Logic
             final transactions = snapshot.data!.docs.where((transaction){
               final data = transaction.data();
+              final type = data['type'] ?? 'Expense';
+              final isTransfer = type == 'Transfer';
 
               final title = (data['title'] ?? '').toString().toLowerCase();
-              final category = (data['categoryId'] ?? '').toString().toLowerCase();
+              final category = isTransfer ? 'Transfer' : data['categoryId'] ?? 'Other';
               final amount = (data['amount']??'').toString();
 
               // Search by timestamp
@@ -121,11 +123,14 @@ class _TransactionsPageState extends State<TransactionsPage> {
             itemBuilder: (context, index){
               final transaction = transactions[index];
               final data = transaction.data();
+              final type = data['type'] ?? 'Expense';
+              final isIncome = type == 'Income';
+              final isTransfer = type == 'Transfer';
           
               final title = data['title'] ?? 'Untitle';
               final amount = (data['amount'] as num?)?.toDouble()?? 0.0;
               final category = data['categoryId'] ?? 'Other';
-              final type = data['type'] ?? 'Expense';
+              
           
               final dateValue = data['date'];
           
@@ -137,8 +142,6 @@ class _TransactionsPageState extends State<TransactionsPage> {
                 date = "${transactionDate.month}/${transactionDate.day}/${transactionDate.year}";
               }
           
-              final isIncome = type == 'Income';
-              final isTransfer = type == 'Transfer';
           
               final amountColor = isIncome ? Colors.green : isTransfer ? Colors.blue : const Color.fromARGB(255, 185, 94, 88);
               final amountPrefix = isIncome ? '+' : isTransfer ? '' : '-';
@@ -208,9 +211,6 @@ class _TransactionsPageState extends State<TransactionsPage> {
                     ],
                   ),
                 ),
-          
-                
-                
               );
             }
             );
