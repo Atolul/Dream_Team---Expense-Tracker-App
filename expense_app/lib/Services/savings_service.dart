@@ -62,6 +62,36 @@ class SavingsService {
         .snapshots();
   }
 
+  Future<void> updateGoal(
+  String goalId, {
+  required String name,
+  required double targetAmount,
+}) async {
+  final uid = FirebaseAuth.instance.currentUser!.uid;
+
+  await FirebaseFirestore.instance
+      .collection('users')
+      .doc(uid)
+      .collection('savingsGoals')
+      .doc(goalId)
+      .update({
+    'name': name,
+    'targetAmount': targetAmount,
+  });
+}
+
+Future<void> deleteGoal(String goalId) async {
+  final uid = FirebaseAuth.instance.currentUser!.uid;
+
+  await FirebaseFirestore.instance
+      .collection('users')
+      .doc(uid)
+      .collection('savingsGoals')
+      .doc(goalId)
+      .delete();
+}
+
+
 
   // Add/withdraw Money
   Future<void> updateSavings({

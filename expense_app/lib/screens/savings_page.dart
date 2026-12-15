@@ -1,12 +1,8 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-
 import '../Services/savings_service.dart';
-
 import 'package:flutter/material.dart';
-
 import 'dart:async';
-
 import 'add_savings_page.dart';
 
 // void main() => runApp(MaterialApp(
@@ -20,7 +16,9 @@ class SavingsPage extends StatefulWidget {
   State<SavingsPage> createState() => _SavingsPageState();
 }
 
+
 class _SavingsPageState extends State<SavingsPage> {
+  
   double generalSavings = 0.0;
   List<Map<String, dynamic>> savingsGoals = [];
   List<Map<String, dynamic>> savingsHistory = [];
@@ -30,6 +28,127 @@ class _SavingsPageState extends State<SavingsPage> {
   StreamSubscription? goalsSubscription;
   StreamSubscription? generalSubscription;
   StreamSubscription? historySubscription;
+
+// EDIT - Edit Goal
+  Future<void> editGoal(Map<String, dynamic> goal) async {
+  final nameController = TextEditingController(
+    text: goal['name'].toString(),
+  );
+
+  final targetController = TextEditingController(
+    text: goal['targetAmount'].toString(),
+  );
+
+  try {
+    final result = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text("Edit Savings Goal"),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameController,
+                decoration: const InputDecoration(
+                  labelText: "Goal Name",
+                ),
+              ),
+              const SizedBox(height: 15),
+              TextField(
+                controller: targetController,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: "Target Amount",
+                  prefixText: "\$",
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text("Cancel"),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                final name = nameController.text.trim();
+                final target = double.tryParse(targetController.text);
+
+                if (name.isEmpty || target == null || target <= 0) {
+                  ScaffoldMessenger.of(dialogContext).showSnackBar(
+                    const SnackBar(
+                      content: Text("Enter a valid name and target amount."),
+                    ),
+                  );
+                  return;
+                }
+
+                Navigator.pop(dialogContext, {
+                  'name': name,
+                  'targetAmount': target,
+                });
+              },
+              child: const Text("Save"),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (result == null) return;
+
+    await savingsService.updateGoal(
+      goal['id'].toString(),
+      name: result['name'],
+      targetAmount: result['targetAmount'],
+    );
+
+  } catch (e) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text("Failed to update goal: $e")),
+    );
+  } finally {
+    nameController.dispose();
+    targetController.dispose();
+  }
+}
+
+// EDIT - Delete Goal
+Future<void> deleteGoal(String goalId) async {
+  final confirm = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text("Delete Goal"),
+      content: const Text("Are you sure you want to delete this goal?"),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext, false),
+          child: const Text("Cancel"),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext, true),
+          child: const Text(
+            "Delete",
+            style: TextStyle(color: Color.fromARGB(255, 146, 43, 36)),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  if (confirm != true) return;
+
+  await savingsService.deleteGoal(goalId);
+}
+
+
+
+
   @override
   void initState() {
     super.initState();
@@ -450,9 +569,10 @@ class _SavingsPageState extends State<SavingsPage> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: Text(
                                 goal['name'],
                                 style: const TextStyle(
                                   color: Colors.black,
@@ -460,16 +580,33 @@ class _SavingsPageState extends State<SavingsPage> {
                                   fontSize: 15,
                                 ),
                               ),
+                            ),
 
-                              Text(
-                                completed ? "Completed" : "Savings",
-                                style: const TextStyle(
-                                  color: Color.fromARGB(255, 31, 31, 31),
-                                  fontSize: 16,
-                                ),
+                            if (completed)
+                              const Text(
+                                "Completed",
+                                style: TextStyle(color: Colors.green),
                               ),
-                            ],
-                          ),
+
+                            IconButton(
+                              icon: const Icon(
+                                Icons.edit,
+                                color: Color.fromARGB(255, 163, 206, 241),
+                              ),
+                              onPressed: () => editGoal(goal),
+                            ),
+
+                            IconButton(
+                              icon: const Icon(
+                                Icons.delete,
+                                color: Colors.red,
+                              ),
+                              onPressed: () => deleteGoal(goal['id'].toString()),
+                            ),
+                          ],
+                        ),
+
+
                           const SizedBox(height: 20),
 
                           Text(
@@ -539,7 +676,7 @@ class _SavingsPageState extends State<SavingsPage> {
               return ListTile(
                 leading: Icon(
                   isDeposit ? Icons.add_circle : Icons.remove_circle,
-                  color: isDeposit ? Colors.green : Colors.red,
+                  color: isDeposit ? Colors.green : const Color.fromARGB(255, 202, 66, 56),
                 ),
                 title: Text(item['type']),
                 subtitle: Text(
