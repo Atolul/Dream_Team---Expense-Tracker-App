@@ -1,7 +1,8 @@
-
+import 'package:expense_app/Services/account_service.dart';
 import 'package:flutter/material.dart';
 import 'budget_page.dart';
 import '../Services/budget_service.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 class HomePage extends StatelessWidget {
   const HomePage({super.key});
@@ -9,6 +10,7 @@ class HomePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final budgetService = BudgetService();
+    final accountService = AccountService();
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -17,26 +19,117 @@ class HomePage extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Center(
-              child: Text(
-                'Welcome to your Expense Tracker!',
-                style: TextStyle(
-                  fontSize: 20,
-                  color: Color(0xFF142D4E),
-                ),
-              ),
+
+            StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              stream: accountService.watchAccounts(),
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+
+                if (snapshot.hasError) {
+                  return const Text('Could not load net worth');
+                }
+
+                double totalAssets = 0;
+                double totalLiabilities = 0;
+
+                final accounts = snapshot.data?.docs ?? [];
+
+                for (final doc in accounts) {
+                  final data = doc.data();
+
+                  final balance = (data['balance'] as num?)?.toDouble() ?? 0.0;
+                  final type = data['type'] as String? ?? '';
+
+                  if (type == 'Credit') {
+                    totalLiabilities += balance.abs();
+                  } else {
+                    totalAssets += balance;
+                  }
+                }
+
+                final netWorth = totalAssets - totalLiabilities;
+
+                return Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(20),
+                  margin: const EdgeInsets.only(bottom: 20),
+                  decoration: BoxDecoration(
+                    color: const Color.fromARGB(255, 77, 105, 141),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Total Net Worth',
+                        style: TextStyle(fontSize: 16, color: Colors.white70),
+                      ),
+
+                      const SizedBox(height: 12),
+
+                      Text(
+                        '\$${netWorth.toStringAsFixed(2)}',
+                        style: const TextStyle(
+                          fontSize: 30,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.white,
+                        ),
+                      ),
+
+                      const SizedBox(height: 18),
+
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Total Assets',
+                                style: TextStyle(color: Colors.white70),
+                              ),
+                              Text(
+                                '\$${totalAssets.toStringAsFixed(2)}',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
+                          ),
+
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Total Liabilities',
+                                style: TextStyle(color: Colors.white70),
+                              ),
+                              Text(
+                                '\$${totalLiabilities.toStringAsFixed(2)}',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                );
+              },
             ),
 
-            const SizedBox(height: 30),
-
             StreamBuilder<BudgetSummary?>(
-  stream: budgetService.watchLatestBudgetSummary(),
-  builder: (context, snapshot) {
-    if (snapshot.connectionState == ConnectionState.waiting) {
-      return const Center(
-        child: CircularProgressIndicator(),
-      );
-    }
+              stream: budgetService.watchLatestBudgetSummary(),
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Center(child: CircularProgressIndicator());
+                }
 
                 if (snapshot.hasError) {
                   return Text(
@@ -97,20 +190,11 @@ class HomePage extends StatelessWidget {
 
                       const SizedBox(height: 18),
 
-                      _budgetRow(
-                        'Total Budget',
-                        budget.amount,
-                      ),
+                      _budgetRow('Total Budget', budget.amount),
 
-                      _budgetRow(
-                        'Spent',
-                        budget.spent,
-                      ),
+                      _budgetRow('Spent', budget.spent),
 
-                      _budgetRow(
-                        'Save Up',
-                        budget.saveUp,
-                      ),
+                      _budgetRow('Save Up', budget.saveUp),
 
                       const Divider(height: 25),
 
@@ -120,11 +204,7 @@ class HomePage extends StatelessWidget {
                         bold: true,
                       ),
 
-                      _budgetRow(
-                        'Daily Left',
-                        budget.dailyLeft,
-                        bold: true,
-                      ),
+                      _budgetRow('Daily Left', budget.dailyLeft, bold: true),
 
                       const SizedBox(height: 12),
 
@@ -139,8 +219,7 @@ class HomePage extends StatelessWidget {
                       const SizedBox(height: 10),
 
                       LinearProgressIndicator(
-                        value: (budget.progressPercent / 100)
-                            .clamp(0.0, 1.0),
+                        value: (budget.progressPercent / 100).clamp(0.0, 1.0),
                         backgroundColor: Colors.white,
                         color: const Color(0xFF142D4E),
                         minHeight: 9,
@@ -192,11 +271,7 @@ class HomePage extends StatelessWidget {
     );
   }
 
-  Widget _budgetRow(
-    String label,
-    double amount, {
-    bool bold = false,
-  }) {
+  Widget _budgetRow(String label, double amount, {bool bold = false}) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
